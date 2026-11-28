@@ -170,6 +170,24 @@ describe("track-matcher", () => {
     it("returns undefined for empty track list", () => {
       expect(findMatchingSubtitleTrack([], { trackNumber: 1 })).toBeUndefined();
     });
+
+    it("skips the forced track when only the language is known", () => {
+      const match = findMatchingSubtitleTrack(mockTracks, { language: "eng" });
+
+      expect(match?.id).toBe(2);
+    });
+
+    it("still picks the forced track when it is requested by title", () => {
+      const match = findMatchingSubtitleTrack(mockTracks, { language: "eng", title: "English Forced" });
+
+      expect(match?.id).toBe(1);
+    });
+
+    it("still picks the forced track when it is requested by stream index", () => {
+      const match = findMatchingSubtitleTrack(mockTracks, { streamIndex: 2, language: "eng" });
+
+      expect(match?.id).toBe(1);
+    });
   });
 
   describe("findMatchingAudioTrack", () => {
