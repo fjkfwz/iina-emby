@@ -213,6 +213,15 @@ if (iinaGlobal && typeof iinaGlobal.onMessage === "function") {
   iinaGlobal.onMessage("apply-pending-media", (data?: PlayMediaMessage) => {
     debugLog("Received apply-pending-media from global entry", data);
     if (!data) return;
+
+    const loadedUrl = getEffectiveFileUrl();
+    const loadedItemId = loadedUrl ? parseEmbyUrl(loadedUrl)?.itemId : undefined;
+    const pendingItemId = data.streamUrl ? parseEmbyUrl(data.streamUrl)?.itemId : undefined;
+    if (loadedItemId && pendingItemId && loadedItemId !== pendingItemId) {
+      debugLog(`Ignoring pending media for ${pendingItemId}, ${loadedItemId} is loaded`);
+      return;
+    }
+
     markLaunchedFromBrowser();
     setPendingPlaybackData(data);
 
