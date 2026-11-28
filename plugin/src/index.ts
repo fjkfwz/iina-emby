@@ -347,6 +347,16 @@ function snapshotCurrentTracksAndSave(source: string): void {
   if (isWindowClosing || !currentActiveItemId) return;
   if (preferences.get("remember_track_selections") === false) return;
 
+  const isUserAction = source.startsWith("user-") || (source === "sub-visibility-changed" && targetSidToEnforce === null);
+  if (!isUserAction) return;
+
+  try {
+    const loadedPath = mpv.getString("path") || "";
+    if (loadedPath.includes("/Videos/") && !loadedPath.includes(`/Videos/${currentActiveItemId}/`)) return;
+  } catch {
+    return;
+  }
+
   try {
     const trackList = mpv.getNative<MpvTrack[]>("track-list");
     if (!Array.isArray(trackList) || trackList.length === 0) return;
