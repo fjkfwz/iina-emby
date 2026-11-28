@@ -137,4 +137,17 @@ describe("emby-library-client caching and deduplication", () => {
     expect(episodes[0].Id).toBe("ep-3");
     expect(episodes[0].Name).toBe("S02E01");
   });
+
+  it("sends the season filter only once", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => ({ Items: [] }),
+    } as Response);
+
+    await fetchEpisodes(dummyServer, "series-123", "season-only-once", undefined, true);
+
+    const url = new URL(String(fetchSpy.mock.calls.at(-1)?.[0]));
+    const seasonParams = [...url.searchParams.keys()].filter((key) => key.toLowerCase() === "seasonid");
+    expect(seasonParams).toEqual(["SeasonId"]);
+  });
 });
