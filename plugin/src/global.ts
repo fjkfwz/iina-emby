@@ -40,6 +40,17 @@ let activePlayerLabel: string | null = null;
 let latestPendingPlayData: PlayMediaMessage | null = null;
 let latestPendingPlayListData: PlayMediaListMessage | null = null;
 
+function extractItemIdFromPlayData(data?: { itemId?: unknown; streamUrl?: string; url?: string } | null): string | null {
+  if (!data) return null;
+  if (typeof data.itemId === "string" && data.itemId.trim()) {
+    return data.itemId.trim().toLowerCase();
+  }
+  const url = data.streamUrl || data.url;
+  if (!url) return null;
+  const match = String(url).match(/\/(?:Items|Videos|Audio)\/([^/?]+)/i);
+  return match ? match[1].trim().toLowerCase() : null;
+}
+
 function clearActivePlayer(): void {
   debugLog("Clearing active player state:", { activePlayerTarget, activePlayerLabel });
   activePlayerTarget = null;
@@ -181,8 +192,18 @@ global.onMessage("player-file-loaded", (data?: { itemId?: string; url?: string; 
   }
   const targetForMsg = target !== null ? target : activePlayerTarget;
   if (latestPendingPlayData && targetForMsg !== null) {
-    debugLog("Sending pending play data to player on file-loaded:", targetForMsg);
-    postToPlayer(targetForMsg, "apply-pending-media", latestPendingPlayData);
+    const pendingItemId = extractItemIdFromPlayData(latestPendingPlayData);
+    const loadedItemId = extractItemIdFromPlayData(data);
+    if (!pendingItemId || !loadedItemId || pendingItemId === loadedItemId) {
+      debugLog("Sending pending play data to player on file-loaded:", targetForMsg);
+      postToPlayer(targetForMsg, "apply-pending-media", latestPendingPlayData);
+      // Clear once delivered to the matching loaded item so subsequent auto-played
+      // episodes do not inherit stale start positions or track selections.
+      latestPendingPlayData = null;
+    } else {
+      debugLog("Clearing stale pending play data on unrelated file-loaded:", { pendingItemId, loadedItemId });
+      latestPendingPlayData = null;
+    }
   }
   if (latestPendingPlayListData && targetForMsg !== null) {
     debugLog("Sending pending playlist data to player on file-loaded:", targetForMsg);
@@ -231,6 +252,8 @@ function spawnNewPlayerInstance(playData: PlayMediaMessage): void {
   } catch (err: unknown) {
     const errorMsg = err instanceof Error ? err.message : String(err);
     debugLog.error("Failed to create player instance: " + errorMsg);
+    latestPendingPlayData = null;
+    latestPendingPlayListData = null;
     clearActivePlayer();
   }
 }

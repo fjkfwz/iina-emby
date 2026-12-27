@@ -56,9 +56,8 @@ export function createSafeHttp(utils: typeof iina.utils, log?: DebugLogger, iina
         if (options?.headers) {
           reqOpts.headers = options.headers;
         }
-        if (options?.params) {
-          reqOpts.params = options.params;
-        }
+        // Query params are already encoded into finalUrl above; avoid passing reqOpts.params
+        // again so native iina.http does not append duplicate query parameters.
         if (options?.data !== undefined && options?.data !== null) {
           reqOpts.data = options.data;
         }

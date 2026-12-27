@@ -52,6 +52,20 @@ export function createBrowserWindowManager({ core, sidebar, standaloneWindow, pr
           });
         }
 
+        // Debounce persisting window coordinates so 60fps drag frames don't spam preferences writes
+        let persistPosTimer: ReturnType<typeof setTimeout> | null = null;
+        const schedulePersistWindowPosition = () => {
+          if (persistPosTimer) {
+            clearTimeout(persistPosTimer);
+          }
+          persistPosTimer = setTimeout(() => {
+            persistPosTimer = null;
+            preferences.set("window_x", Math.round(windowX));
+            preferences.set("window_y", Math.round(windowY));
+            preferences.sync();
+          }, 300);
+        };
+
         // Listen for window drag/move messages from the webview
         standaloneWindow.onMessage("move-window", (data?: { dx?: number; dy?: number; x?: number; y?: number }) => {
           if (typeof data?.dx === "number" && typeof data?.dy === "number") {
@@ -59,14 +73,12 @@ export function createBrowserWindowManager({ core, sidebar, standaloneWindow, pr
             // dy > 0 means mouse moved down on screen; Cocoa Y origin is bottom of screen, so subtract dy
             windowY -= data.dy;
             standaloneWindow.setFrame(null, null, Math.round(windowX), Math.round(windowY));
-            preferences.set("window_x", Math.round(windowX));
-            preferences.set("window_y", Math.round(windowY));
+            schedulePersistWindowPosition();
           } else if (typeof data?.x === "number" && typeof data?.y === "number") {
             windowX = data.x;
             windowY = data.y;
             standaloneWindow.setFrame(null, null, Math.round(windowX), Math.round(windowY));
-            preferences.set("window_x", Math.round(windowX));
-            preferences.set("window_y", Math.round(windowY));
+            schedulePersistWindowPosition();
           }
         });
 

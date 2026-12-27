@@ -241,6 +241,10 @@ export function IINABridgeProvider({ children }: { children: React.ReactNode }) 
           },
         ]);
 
+        // Only forward to Emby when the plugin delegated reporting to the WebView.
+        // Non-browser playback already reports directly from the plugin process.
+        if (data.shouldReportToServer === false) return;
+
         // Sync playback progress safely to Emby server from WebView
         const endpoint =
           data.event === "start" ? "/Sessions/Playing" : data.event === "stop" ? "/Sessions/Playing/Stopped" : "/Sessions/Playing/Progress";
@@ -248,7 +252,7 @@ export function IINABridgeProvider({ children }: { children: React.ReactNode }) 
         const url = `${currentServer.serverUrl}${endpoint}?api_key=${currentServer.accessToken}`;
         const bodyData: Record<string, unknown> = {
           ItemId: data.itemId,
-          MediaSourceId: data.itemId,
+          MediaSourceId: data.mediaSourceId || data.itemId,
           PlaySessionId: data.playSessionId || undefined,
           PositionTicks: data.positionTicks,
           IsPaused: data.isPaused,
