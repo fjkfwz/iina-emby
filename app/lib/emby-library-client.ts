@@ -568,7 +568,6 @@ export async function fetchEpisodes(
 
     if (seasonId) {
       query.set("SeasonId", seasonId);
-      query.set("seasonId", seasonId);
     }
     if (limit) {
       query.set("Limit", String(limit));
