@@ -74,17 +74,6 @@ export default function ItemDetailRoute() {
   const [selectedAudioIndex, setSelectedAudioIndex] = useState<number | undefined>(undefined);
   const [selectedSubtitleIndex, setSelectedSubtitleIndex] = useState<number | undefined>(undefined);
 
-  if (!activeServer) {
-    return null;
-  }
-
-  const playTarget = isSeries ? nextUpEpisode || episodes[0] : item;
-
-  const mediaStreams =
-    (playTarget || item)?.MediaStreams || (playTarget || item)?.MediaSources?.[0]?.MediaStreams || [];
-  const audioStreams = Array.isArray(mediaStreams) ? mediaStreams.filter((s) => s.Type === "Audio") : [];
-  const subtitleStreams = Array.isArray(mediaStreams) ? mediaStreams.filter((s) => s.Type === "Subtitle") : [];
-
   const rememberedTracks = useMemo(() => {
     const raw = preferences?.emby_track_preferences;
     if (!raw) return {};
@@ -98,6 +87,17 @@ export default function ItemDetailRoute() {
     if (typeof raw === "object") return raw as Record<string, any>;
     return {};
   }, [preferences?.emby_track_preferences]);
+
+  if (!activeServer) {
+    return null;
+  }
+
+  const playTarget = isSeries ? nextUpEpisode || episodes[0] : item;
+
+  const mediaStreams =
+    (playTarget || item)?.MediaStreams || (playTarget || item)?.MediaSources?.[0]?.MediaStreams || [];
+  const audioStreams = Array.isArray(mediaStreams) ? mediaStreams.filter((s) => s.Type === "Audio") : [];
+  const subtitleStreams = Array.isArray(mediaStreams) ? mediaStreams.filter((s) => s.Type === "Subtitle") : [];
 
   const targetSaved = playTarget?.Id ? rememberedTracks[playTarget.Id] : undefined;
 

@@ -17,8 +17,10 @@ export interface PlaybackTrackingDeps {
     isPaused: boolean;
     event?: "start" | "progress" | "stop";
     playSessionId?: string | null;
+    mediaSourceId?: string | null;
     audioStreamIndex?: number | null;
     subtitleStreamIndex?: number | null;
+    shouldReportToServer?: boolean;
   }) => void;
   log: DebugLogger;
 }
@@ -149,8 +151,10 @@ export function createPlaybackTrackingManager({
             isPaused: false,
             event: "start",
             playSessionId,
+            mediaSourceId: mediaSourceId || itemId,
             audioStreamIndex: currentPlaybackSession?.currentAudioStreamIndex,
             subtitleStreamIndex: currentPlaybackSession?.currentSubtitleStreamIndex,
+            shouldReportToServer: true,
           });
         }
         return true;
@@ -269,8 +273,10 @@ export function createPlaybackTrackingManager({
             isPaused,
             event: "progress",
             playSessionId,
+            mediaSourceId: mediaSourceId || itemId,
             audioStreamIndex: currentPlaybackSession?.currentAudioStreamIndex,
             subtitleStreamIndex: currentPlaybackSession?.currentSubtitleStreamIndex,
+            shouldReportToServer: true,
           });
         }
         return true;
@@ -315,8 +321,11 @@ export function createPlaybackTrackingManager({
           itemId,
           positionTicks,
           isPaused,
+          playSessionId,
+          mediaSourceId: mediaSourceId || itemId,
           audioStreamIndex: currentPlaybackSession?.currentAudioStreamIndex,
           subtitleStreamIndex: currentPlaybackSession?.currentSubtitleStreamIndex,
+          shouldReportToServer: false,
         });
       }
 
@@ -353,8 +362,10 @@ export function createPlaybackTrackingManager({
             isPaused: false,
             event: "stop",
             playSessionId,
+            mediaSourceId: mediaSourceId || itemId,
             audioStreamIndex: currentPlaybackSession?.currentAudioStreamIndex,
             subtitleStreamIndex: currentPlaybackSession?.currentSubtitleStreamIndex,
+            shouldReportToServer: true,
           });
         }
         return true;

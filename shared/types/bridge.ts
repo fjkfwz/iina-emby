@@ -81,8 +81,15 @@ export interface PlaybackProgressUpdatedPayload {
   isPaused: boolean;
   event?: "start" | "progress" | "stop";
   playSessionId?: string | null;
+  mediaSourceId?: string | null;
   audioStreamIndex?: number | null;
   subtitleStreamIndex?: number | null;
+  /**
+   * When true, the WebView should forward the progress payload to the Emby server
+   * (used for browser-initiated playback). When false, the plugin already reported
+   * directly to Emby and the WebView should only update its local UI cache.
+   */
+  shouldReportToServer?: boolean;
 }
 
 export interface ServerSwitchedPayload {

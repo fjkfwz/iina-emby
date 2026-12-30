@@ -278,19 +278,29 @@ function createBrowserWindowManager({ core, sidebar, standaloneWindow: standalon
             enableWebInspector: true
           });
         }
+        let persistPosTimer = null;
+        const schedulePersistWindowPosition = () => {
+          if (persistPosTimer) {
+            clearTimeout(persistPosTimer);
+          }
+          persistPosTimer = setTimeout(() => {
+            persistPosTimer = null;
+            preferences2.set("window_x", Math.round(windowX));
+            preferences2.set("window_y", Math.round(windowY));
+            preferences2.sync();
+          }, 300);
+        };
         standaloneWindow2.onMessage("move-window", (data) => {
           if (typeof data?.dx === "number" && typeof data?.dy === "number") {
             windowX += data.dx;
             windowY -= data.dy;
             standaloneWindow2.setFrame(null, null, Math.round(windowX), Math.round(windowY));
-            preferences2.set("window_x", Math.round(windowX));
-            preferences2.set("window_y", Math.round(windowY));
+            schedulePersistWindowPosition();
           } else if (typeof data?.x === "number" && typeof data?.y === "number") {
             windowX = data.x;
             windowY = data.y;
             standaloneWindow2.setFrame(null, null, Math.round(windowX), Math.round(windowY));
-            preferences2.set("window_x", Math.round(windowX));
-            preferences2.set("window_y", Math.round(windowY));
+            schedulePersistWindowPosition();
           }
         });
         standaloneWindow2.onMessage("save-window-size", (data) => {
@@ -666,9 +676,6 @@ function createSafeHttp(utils2, log, iinaHttp) {
         if (options?.headers) {
           reqOpts.headers = options.headers;
         }
-        if (options?.params) {
-          reqOpts.params = options.params;
-        }
         if (options?.data !== void 0 && options?.data !== null) {
           reqOpts.data = options.data;
         }
@@ -1015,6 +1022,16 @@ var activePlayerTarget = null;
 var activePlayerLabel = null;
 var latestPendingPlayData = null;
 var latestPendingPlayListData = null;
+function extractItemIdFromPlayData(data) {
+  if (!data) return null;
+  if (typeof data.itemId === "string" && data.itemId.trim()) {
+    return data.itemId.trim().toLowerCase();
+  }
+  const url = data.streamUrl || data.url;
+  if (!url) return null;
+  const match = String(url).match(/\/(?:Items|Videos|Audio)\/([^/?]+)/i);
+  return match ? match[1].trim().toLowerCase() : null;
+}
 function clearActivePlayer() {
   debugLog("Clearing active player state:", { activePlayerTarget, activePlayerLabel });
   activePlayerTarget = null;
@@ -1142,8 +1159,16 @@ global.onMessage("player-file-loaded", (data, player) => {
   }
   const targetForMsg = target !== null ? target : activePlayerTarget;
   if (latestPendingPlayData && targetForMsg !== null) {
-    debugLog("Sending pending play data to player on file-loaded:", targetForMsg);
-    postToPlayer(targetForMsg, "apply-pending-media", latestPendingPlayData);
+    const pendingItemId = extractItemIdFromPlayData(latestPendingPlayData);
+    const loadedItemId = extractItemIdFromPlayData(data);
+    if (!pendingItemId || !loadedItemId || pendingItemId === loadedItemId) {
+      debugLog("Sending pending play data to player on file-loaded:", targetForMsg);
+      postToPlayer(targetForMsg, "apply-pending-media", latestPendingPlayData);
+      latestPendingPlayData = null;
+    } else {
+      debugLog("Clearing stale pending play data on unrelated file-loaded:", { pendingItemId, loadedItemId });
+      latestPendingPlayData = null;
+    }
   }
   if (latestPendingPlayListData && targetForMsg !== null) {
     debugLog("Sending pending playlist data to player on file-loaded:", targetForMsg);
@@ -1189,6 +1214,8 @@ function spawnNewPlayerInstance(playData) {
   } catch (err) {
     const errorMsg = err instanceof Error ? err.message : String(err);
     debugLog.error("Failed to create player instance: " + errorMsg);
+    latestPendingPlayData = null;
+    latestPendingPlayListData = null;
     clearActivePlayer();
   }
 }

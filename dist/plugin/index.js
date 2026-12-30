@@ -1123,7 +1123,7 @@ function createMediaActionsManager({
 }) {
   let lastEmbyUrl = null;
   let lastItemId = null;
-  async function setVideoTitleFromMetadata2(serverBase, itemId, apiKey, userId) {
+  async function setVideoTitleFromMetadata(serverBase, itemId, apiKey, userId) {
     try {
       if (!preferences2.get("set_video_title")) {
         log("Video title setting is disabled in preferences");
@@ -1475,7 +1475,7 @@ function createMediaActionsManager({
     }
     log(`Setting title for item: ${embyInfo.itemId}`);
     core2.osd("Fetching title...");
-    setVideoTitleFromMetadata2(reportServerBase, embyInfo.itemId, reportApiKey, reportUserId);
+    setVideoTitleFromMetadata(reportServerBase, embyInfo.itemId, reportApiKey, reportUserId);
   }
   function updateFromFileUrl2(fileUrl) {
     if (isEmbyUrl2(fileUrl)) {
@@ -1499,7 +1499,7 @@ function createMediaActionsManager({
     return lastItemId;
   }
   return {
-    setVideoTitleFromMetadata: setVideoTitleFromMetadata2,
+    setVideoTitleFromMetadata,
     downloadAllSubtitles: downloadAllSubtitles2,
     downloadExternalSubtitle: downloadExternalSubtitle2,
     manualDownloadSubtitles: manualDownloadSubtitles2,
@@ -2288,8 +2288,10 @@ function createPlaybackTrackingManager({
             isPaused: false,
             event: "start",
             playSessionId,
+            mediaSourceId: mediaSourceId || itemId,
             audioStreamIndex: currentPlaybackSession?.currentAudioStreamIndex,
-            subtitleStreamIndex: currentPlaybackSession?.currentSubtitleStreamIndex
+            subtitleStreamIndex: currentPlaybackSession?.currentSubtitleStreamIndex,
+            shouldReportToServer: true
           });
         }
         return true;
@@ -2375,8 +2377,10 @@ function createPlaybackTrackingManager({
             isPaused,
             event: "progress",
             playSessionId,
+            mediaSourceId: mediaSourceId || itemId,
             audioStreamIndex: currentPlaybackSession?.currentAudioStreamIndex,
-            subtitleStreamIndex: currentPlaybackSession?.currentSubtitleStreamIndex
+            subtitleStreamIndex: currentPlaybackSession?.currentSubtitleStreamIndex,
+            shouldReportToServer: true
           });
         }
         return true;
@@ -2413,8 +2417,11 @@ function createPlaybackTrackingManager({
           itemId,
           positionTicks,
           isPaused,
+          playSessionId,
+          mediaSourceId: mediaSourceId || itemId,
           audioStreamIndex: currentPlaybackSession?.currentAudioStreamIndex,
-          subtitleStreamIndex: currentPlaybackSession?.currentSubtitleStreamIndex
+          subtitleStreamIndex: currentPlaybackSession?.currentSubtitleStreamIndex,
+          shouldReportToServer: false
         });
       }
       return response.statusCode === 204 || response.statusCode === 200;
@@ -2440,8 +2447,10 @@ function createPlaybackTrackingManager({
             isPaused: false,
             event: "stop",
             playSessionId,
+            mediaSourceId: mediaSourceId || itemId,
             audioStreamIndex: currentPlaybackSession?.currentAudioStreamIndex,
-            subtitleStreamIndex: currentPlaybackSession?.currentSubtitleStreamIndex
+            subtitleStreamIndex: currentPlaybackSession?.currentSubtitleStreamIndex,
+            shouldReportToServer: true
           });
         }
         return true;
@@ -2753,9 +2762,6 @@ function createSafeHttp(utils2, log, iinaHttp) {
         const reqOpts = {};
         if (options?.headers) {
           reqOpts.headers = options.headers;
-        }
-        if (options?.params) {
-          reqOpts.params = options.params;
         }
         if (options?.data !== void 0 && options?.data !== null) {
           reqOpts.data = options.data;
@@ -3627,7 +3633,6 @@ var { setupAutoplayForEpisode, resetForNewFile, clearQueuedFlag, isQueued } = cr
   log: debugLog
 });
 var {
-  setVideoTitleFromMetadata,
   downloadAllSubtitles,
   downloadExternalSubtitle,
   manualDownloadSubtitles,
@@ -3653,6 +3658,73 @@ var currentActiveItemId = null;
 var currentActiveSeriesId = null;
 var currentActiveAudioStreamIndex = null;
 var currentActiveSubtitleStreamIndex = null;
+var playbackInfoPromiseItemId = null;
+var playbackInfoPromise = null;
+var itemMetadataPromiseItemId = null;
+var itemMetadataPromise = null;
+var pendingFileTimers = /* @__PURE__ */ new Set();
+function clearPendingFileTimers() {
+  for (const timer of pendingFileTimers) {
+    clearTimeout(timer);
+  }
+  pendingFileTimers.clear();
+}
+function scheduleFileTimer(fn, delayMs) {
+  const timer = setTimeout(() => {
+    pendingFileTimers.delete(timer);
+    if (isWindowClosing) return;
+    fn();
+  }, delayMs);
+  pendingFileTimers.add(timer);
+}
+function getOrFetchPlaybackInfo(serverBase, itemId, apiKey, userId) {
+  if (playbackInfoPromise && playbackInfoPromiseItemId === itemId) {
+    return playbackInfoPromise;
+  }
+  playbackInfoPromiseItemId = itemId;
+  const p = fetchPlaybackInfo(serverBase, itemId, apiKey, userId).then((pb) => {
+    if (currentActiveItemId === itemId && pb?.MediaSources?.[0]?.MediaStreams) {
+      currentEmbyStreams = pb.MediaSources[0].MediaStreams;
+    }
+    return pb;
+  }).catch((e) => {
+    debugLog("Error fetching PlaybackInfo:", e);
+    if (playbackInfoPromiseItemId === itemId) {
+      playbackInfoPromise = null;
+    }
+    return null;
+  });
+  playbackInfoPromise = p;
+  return p;
+}
+function getOrFetchItemMetadata(serverBase, itemId, apiKey, userId) {
+  if (currentItemMetadata && currentActiveItemId === itemId) {
+    return Promise.resolve(currentItemMetadata);
+  }
+  if (itemMetadataPromise && itemMetadataPromiseItemId === itemId) {
+    return itemMetadataPromise;
+  }
+  itemMetadataPromiseItemId = itemId;
+  const p = fetchItemMetadata(serverBase, itemId, apiKey, userId).then((meta) => {
+    if (currentActiveItemId === itemId) {
+      currentItemMetadata = meta;
+      if (meta?.SeriesId) {
+        currentActiveSeriesId = meta.SeriesId;
+      }
+      introManager.updateMetadataChapters(meta?.Chapters);
+      outroManager.updateMetadataChapters(meta?.Chapters);
+    }
+    return meta;
+  }).catch((e) => {
+    debugLog("Error fetching item metadata:", e);
+    if (itemMetadataPromiseItemId === itemId) {
+      itemMetadataPromise = null;
+    }
+    return null;
+  });
+  itemMetadataPromise = p;
+  return p;
+}
 var {
   handlePlayMedia,
   handlePlayMediaList,
@@ -3718,6 +3790,7 @@ if (iinaGlobal && typeof iinaGlobal.onMessage === "function") {
     debugLog("Received play-media-command from global entry", data);
     isWindowClosing = false;
     isDownloadingExternalSubtitle = false;
+    clearPendingFileTimers();
     currentLoadedFileUrl = null;
     resetForNewFile();
     clearQueuedFlag();
@@ -3728,6 +3801,7 @@ if (iinaGlobal && typeof iinaGlobal.onMessage === "function") {
     debugLog("Received play-media-list-command from global entry", data);
     isWindowClosing = false;
     isDownloadingExternalSubtitle = false;
+    clearPendingFileTimers();
     currentLoadedFileUrl = null;
     resetForNewFile();
     clearQueuedFlag();
@@ -3746,11 +3820,20 @@ if (iinaGlobal && typeof iinaGlobal.onMessage === "function") {
   iinaGlobal.onMessage("apply-pending-media", (data) => {
     debugLog("Received apply-pending-media from global entry", data);
     if (!data) return;
+    const rawItemId = data.itemId;
+    const targetItemId = (typeof rawItemId === "string" && rawItemId.trim() ? rawItemId : null) || (data.streamUrl ? (String(data.streamUrl).match(/\/(?:Items|Videos|Audio)\/([^/?]+)/i) || [])[1] || null : null);
+    if (targetItemId && currentActiveItemId && targetItemId.toLowerCase() !== currentActiveItemId.toLowerCase()) {
+      debugLog(`Ignoring stale apply-pending-media for ${targetItemId} (current active: ${currentActiveItemId})`);
+      return;
+    }
     markLaunchedFromBrowser();
     setPendingPlaybackData(data);
     const startPosSeconds = typeof data.startPositionSeconds === "number" && data.startPositionSeconds > 0 ? data.startPositionSeconds : typeof data.startPositionTicks === "number" && data.startPositionTicks > 0 ? ticksToSeconds2(data.startPositionTicks) : null;
     if (typeof startPosSeconds === "number" && startPosSeconds > 0) {
       const applySeek = () => {
+        if (targetItemId && currentActiveItemId && targetItemId.toLowerCase() !== currentActiveItemId.toLowerCase()) {
+          return;
+        }
         try {
           const timePos = mpv.getNumber("time-pos") || 0;
           if (timePos < startPosSeconds && (timePos < 5 || Math.abs(timePos - startPosSeconds) > 2)) {
@@ -3761,15 +3844,19 @@ if (iinaGlobal && typeof iinaGlobal.onMessage === "function") {
         }
       };
       applySeek();
-      setTimeout(applySeek, 250);
-      setTimeout(applySeek, 600);
-      setTimeout(applySeek, 1200);
+      scheduleFileTimer(applySeek, 250);
+      scheduleFileTimer(applySeek, 600);
+      scheduleFileTimer(applySeek, 1200);
     }
     const applyTracksNow = () => {
+      if (targetItemId && currentActiveItemId && targetItemId.toLowerCase() !== currentActiveItemId.toLowerCase()) {
+        return;
+      }
       const resolvedUrl = getEffectiveFileUrl();
       if (!resolvedUrl) return;
       const embyInfo = parseEmbyUrl(resolvedUrl);
       if (!embyInfo) return;
+      if (targetItemId && embyInfo.itemId.toLowerCase() !== targetItemId.toLowerCase()) return;
       let reportServerBase = embyInfo.serverBase;
       let reportApiKey = embyInfo.apiKey;
       let reportUserId;
@@ -3785,9 +3872,8 @@ if (iinaGlobal && typeof iinaGlobal.onMessage === "function") {
       applySelectedSubtitleTrack(reportServerBase, embyInfo.itemId, reportApiKey, reportUserId);
     };
     applyTracksNow();
-    setTimeout(applyTracksNow, 200);
-    setTimeout(applyTracksNow, 600);
-    setTimeout(applyTracksNow, 1200);
+    scheduleFileTimer(applyTracksNow, 250);
+    scheduleFileTimer(applyTracksNow, 800);
   });
 }
 if (isEmbyPlayerInstance && iinaGlobal && typeof iinaGlobal.postMessage === "function") {
@@ -3948,10 +4034,7 @@ async function applySelectedAudioTrack(serverBase, itemId, apiKey, userId) {
     if (typeof targetAudio !== "number" && typeof targetAudioTrackNum !== "number" && !targetAudioLang) {
       try {
         if (currentEmbyStreams.length === 0) {
-          const pb = await fetchPlaybackInfo(serverBase, itemId, apiKey, userId);
-          if (pb?.MediaSources?.[0]?.MediaStreams) {
-            currentEmbyStreams = pb.MediaSources[0].MediaStreams;
-          }
+          const pb = await getOrFetchPlaybackInfo(serverBase, itemId, apiKey, userId);
           if (typeof pb?.MediaSources?.[0]?.DefaultAudioStreamIndex === "number") {
             targetAudio = pb.MediaSources[0].DefaultAudioStreamIndex;
             debugLog(`[Audio] Using Emby server DefaultAudioStreamIndex: ${targetAudio}`);
@@ -4039,10 +4122,7 @@ async function applySelectedSubtitleTrack(serverBase, itemId, apiKey, userId) {
   if (typeof pendingSubtitle !== "number" && typeof pendingSubTrackNum !== "number" && !pendingSubLang) {
     try {
       if (currentEmbyStreams.length === 0) {
-        const pb = await fetchPlaybackInfo(serverBase, itemId, apiKey, userId);
-        if (pb?.MediaSources?.[0]?.MediaStreams) {
-          currentEmbyStreams = pb.MediaSources[0].MediaStreams;
-        }
+        const pb = await getOrFetchPlaybackInfo(serverBase, itemId, apiKey, userId);
         if (typeof pb?.MediaSources?.[0]?.DefaultSubtitleStreamIndex === "number") {
           pendingSubtitle = pb.MediaSources[0].DefaultSubtitleStreamIndex;
           debugLog(`[Subtitle] Using Emby server DefaultSubtitleStreamIndex: ${pendingSubtitle}`);
@@ -4218,6 +4298,7 @@ function onFileLoaded(fileUrl) {
     return;
   }
   currentLoadedFileUrl = resolvedUrl;
+  clearPendingFileTimers();
   stopEnforcingTracks();
   flushPendingPlaylistQueue(resolvedUrl);
   stopPlaybackTracking();
@@ -4247,7 +4328,12 @@ function onFileLoaded(fileUrl) {
     }
     currentActiveItemId = embyInfo.itemId;
     currentActiveSeriesId = null;
+    currentItemMetadata = null;
     currentEmbyStreams = [];
+    playbackInfoPromise = null;
+    playbackInfoPromiseItemId = null;
+    itemMetadataPromise = null;
+    itemMetadataPromiseItemId = null;
     currentActiveAudioStreamIndex = getPendingAudioIndex(embyInfo.itemId);
     currentActiveSubtitleStreamIndex = getPendingSubtitleIndex(embyInfo.itemId);
     introManager.resetForNewFile();
@@ -4256,20 +4342,9 @@ function onFileLoaded(fileUrl) {
     outroManager.resetForNewFile();
     outroManager.setSession(reportServerBase, embyInfo.itemId, reportApiKey);
     outroManager.checkMpvChapters();
-    fetchPlaybackInfo(reportServerBase, embyInfo.itemId, reportApiKey, reportUserId).then((pb) => {
-      if (pb?.MediaSources?.[0]?.MediaStreams) {
-        currentEmbyStreams = pb.MediaSources[0].MediaStreams;
-      }
-    }).catch((e) => {
-      debugLog("Error pre-fetching PlaybackInfo streams:", e);
-    });
-    fetchItemMetadata(reportServerBase, embyInfo.itemId, reportApiKey, reportUserId).then((meta) => {
-      currentItemMetadata = meta;
-      if (meta?.SeriesId) {
-        currentActiveSeriesId = meta.SeriesId;
-      }
-      introManager.updateMetadataChapters(meta?.Chapters);
-      outroManager.updateMetadataChapters(meta?.Chapters);
+    getOrFetchPlaybackInfo(reportServerBase, embyInfo.itemId, reportApiKey, reportUserId);
+    getOrFetchItemMetadata(reportServerBase, embyInfo.itemId, reportApiKey, reportUserId).then((meta) => {
+      if (currentActiveItemId !== embyInfo.itemId || isWindowClosing) return;
       if (preferences.get("set_video_title") && meta) {
         const known = getPendingMediaTitle(embyInfo.itemId);
         if (!known) {
@@ -4292,8 +4367,6 @@ function onFileLoaded(fileUrl) {
           }
         }
       }
-    }).catch((e) => {
-      debugLog("Error pre-fetching item metadata:", e);
     });
     try {
       mpv.set("start", "none");
@@ -4302,7 +4375,9 @@ function onFileLoaded(fileUrl) {
     const isBrowser = isLaunchedFromBrowser();
     const pendingStart = getPendingStartPosition(embyInfo.itemId);
     if (typeof pendingStart === "number" && pendingStart > 0) {
+      const targetId = embyInfo.itemId;
       const applyResumeSeek = () => {
+        if (currentActiveItemId !== targetId || isWindowClosing) return;
         try {
           const curTime = mpv.getNumber("time-pos") || 0;
           if (curTime < pendingStart && (curTime < 5 || Math.abs(curTime - pendingStart) > 2)) {
@@ -4314,9 +4389,9 @@ function onFileLoaded(fileUrl) {
         }
       };
       applyResumeSeek();
-      setTimeout(applyResumeSeek, 200);
-      setTimeout(applyResumeSeek, 500);
-      setTimeout(applyResumeSeek, 1e3);
+      scheduleFileTimer(applyResumeSeek, 200);
+      scheduleFileTimer(applyResumeSeek, 500);
+      scheduleFileTimer(applyResumeSeek, 1e3);
     }
     if (preferences.get("sync_playback_progress")) {
       debugLog(
@@ -4345,13 +4420,12 @@ function onFileLoaded(fileUrl) {
           mpv.set("title", knownTitle);
         } catch {
         }
-      } else if (!currentItemMetadata) {
+      } else {
         try {
           mpv.set("force-media-title", "");
         } catch {
         }
         debugLog(`Setting video title from metadata for: ${embyInfo.itemId}, userId: ${reportUserId || "none"}`);
-        setVideoTitleFromMetadata(reportServerBase, embyInfo.itemId, reportApiKey, reportUserId);
       }
     }
     if (preferences.get("autoplay_next_episode")) {
@@ -4359,37 +4433,25 @@ function onFileLoaded(fileUrl) {
       resetForNewFile();
       setupAutoplayForEpisode(reportServerBase, embyInfo.itemId, reportApiKey, reportUserId);
     }
+    const targetIdForTracks = embyInfo.itemId;
     const applyTracksNow = async () => {
-      try {
-        if (currentEmbyStreams.length === 0) {
-          const pb = await fetchPlaybackInfo(reportServerBase, embyInfo.itemId, reportApiKey, reportUserId);
-          if (pb?.MediaSources?.[0]?.MediaStreams) {
-            currentEmbyStreams = pb.MediaSources[0].MediaStreams;
-          }
-        }
-      } catch (e) {
-        debugLog("Error pre-fetching PlaybackInfo streams:", e);
-      }
-      try {
-        if (!currentItemMetadata) {
-          const meta = await fetchItemMetadata(reportServerBase, embyInfo.itemId, reportApiKey, reportUserId);
-          currentItemMetadata = meta;
-          if (meta?.SeriesId) {
-            currentActiveSeriesId = meta.SeriesId;
-          }
-          introManager.updateMetadataChapters(meta?.Chapters);
-          outroManager.updateMetadataChapters(meta?.Chapters);
-        }
-      } catch (e) {
-        debugLog("Error pre-fetching item metadata:", e);
-      }
-      await applySelectedAudioTrack(reportServerBase, embyInfo.itemId, reportApiKey, reportUserId);
-      await applySelectedSubtitleTrack(reportServerBase, embyInfo.itemId, reportApiKey, reportUserId);
+      if (currentActiveItemId !== targetIdForTracks || isWindowClosing) return;
+      await Promise.all([
+        getOrFetchPlaybackInfo(reportServerBase, targetIdForTracks, reportApiKey, reportUserId),
+        getOrFetchItemMetadata(reportServerBase, targetIdForTracks, reportApiKey, reportUserId)
+      ]);
+      if (currentActiveItemId !== targetIdForTracks || isWindowClosing) return;
+      await applySelectedAudioTrack(reportServerBase, targetIdForTracks, reportApiKey, reportUserId);
+      if (currentActiveItemId !== targetIdForTracks || isWindowClosing) return;
+      await applySelectedSubtitleTrack(reportServerBase, targetIdForTracks, reportApiKey, reportUserId);
     };
     applyTracksNow();
-    setTimeout(applyTracksNow, 250);
-    setTimeout(applyTracksNow, 750);
-    setTimeout(applyTracksNow, 1500);
+    scheduleFileTimer(() => {
+      applyTracksNow();
+    }, 300);
+    scheduleFileTimer(() => {
+      applyTracksNow();
+    }, 1e3);
     const pendingSubtitle = getPendingSubtitleIndex(embyInfo.itemId);
     if (!isBrowser && pendingSubtitle !== -1 && preferences.get("auto_download_enabled")) {
       debugLog(`Auto-downloading subtitles for: ${embyInfo.itemId}`);
@@ -4612,6 +4674,7 @@ event.on("mpv.end-file", () => {
     return;
   }
   currentLoadedFileUrl = null;
+  clearPendingFileTimers();
   introManager.resetForNewFile();
   outroManager.resetForNewFile();
   stopEnforcingTracks();
@@ -4632,6 +4695,7 @@ event.on("iina.window-will-close", () => {
   }
   debugLog(`Window closing (label=${playerLabel}), stopping playback tracking`);
   currentLoadedFileUrl = null;
+  clearPendingFileTimers();
   resetForNewFile();
   introManager.resetForNewFile();
   outroManager.resetForNewFile();

@@ -54,6 +54,14 @@ export function buildWebSocketUrl(server: EmbyServer, deviceId = "iina-emby-reac
   return parsed.toString();
 }
 
+const IS_DEV = Boolean((import.meta as { env?: { DEV?: boolean } }).env?.DEV);
+
+function wsDebugLog(...args: unknown[]): void {
+  if (IS_DEV) {
+    console.log(...args);
+  }
+}
+
 class EmbyWebSocketManager {
   private socket: WebSocket | null = null;
   private currentServer: EmbyServer | null = null;
@@ -236,7 +244,7 @@ class EmbyWebSocketManager {
       ws.onopen = () => {
         if (this.socket !== ws) return;
         this.reconnectAttempt = 0;
-        console.log("[EmbyWS] Connected to", wsUrl.split("?")[0]);
+        wsDebugLog("[EmbyWS] Connected to", wsUrl.split("?")[0]);
         this.startPing();
 
         // Subscribe to live Emby events
@@ -245,7 +253,7 @@ class EmbyWebSocketManager {
       };
 
       ws.onmessage = (event) => {
-        console.log("%c%s", "color: purple", `[EmbyWS:RAW] ${new Date().toISOString().slice(11, 23)}, ${event.data}`);
+        wsDebugLog("%c%s", "color: purple", `[EmbyWS:RAW] ${new Date().toISOString().slice(11, 23)}, ${event.data}`);
         if (this.socket !== ws) return;
         this.handleMessage(event.data);
       };
@@ -338,7 +346,7 @@ class EmbyWebSocketManager {
         return;
       }
 
-      console.log("[EmbyWS:Message]", parsed.MessageType, parsed.Data);
+      wsDebugLog("[EmbyWS:Message]", parsed.MessageType, parsed.Data);
 
       // Notify raw message listeners
       for (const listener of this.messageListeners) {
@@ -353,7 +361,7 @@ class EmbyWebSocketManager {
       if (parsed.MessageType === "LibraryChanged") {
         const data = (parsed.Data || {}) as LibraryChangedData;
         clearLibraryCache();
-        console.log(`[EmbyWS] Dispatching LibraryChanged to ${this.libraryChangedListeners.size} listener(s):`, data);
+        wsDebugLog(`[EmbyWS] Dispatching LibraryChanged to ${this.libraryChangedListeners.size} listener(s):`, data);
 
         const serverId = this.currentServer?.id;
         const affectedIds = new Set<string>([...(data.ItemsAdded || []), ...(data.ItemsUpdated || []), ...(data.ItemsRemoved || [])]);
@@ -364,7 +372,7 @@ class EmbyWebSocketManager {
         } else {
           queryClient.invalidateQueries({ queryKey: embyKeys.all });
         }
-        console.log(`[EmbyWS] Invalidation dispatched for server ${serverId ?? "all"} (${affectedIds.size} affected item(s))`);
+        wsDebugLog(`[EmbyWS] Invalidation dispatched for server ${serverId ?? "all"} (${affectedIds.size} affected item(s))`);
 
         for (const listener of this.libraryChangedListeners) {
           try {
@@ -378,7 +386,7 @@ class EmbyWebSocketManager {
         for (const id of affectedIds) {
           const listeners = this.itemListeners.get(id);
           if (listeners) {
-            console.log(`[EmbyWS] Notifying ${listeners.size} listener(s) for item ${id}`);
+            wsDebugLog(`[EmbyWS] Notifying ${listeners.size} listener(s) for item ${id}`);
             for (const cb of listeners) {
               try {
                 cb();
@@ -394,12 +402,12 @@ class EmbyWebSocketManager {
       if (parsed.MessageType === "UserDataChanged") {
         const data = (parsed.Data || {}) as UserDataChangedData;
         clearLibraryCache();
-        console.log(`[EmbyWS] Dispatching UserDataChanged to ${this.userDataChangedListeners.size} listener(s):`, data);
+        wsDebugLog(`[EmbyWS] Dispatching UserDataChanged to ${this.userDataChangedListeners.size} listener(s):`, data);
 
         const serverId = this.currentServer?.id;
         if (serverId && Array.isArray(data.UserDataList) && data.UserDataList.length > 0) {
           applyUserDataUpdatesToCache(serverId, data.UserDataList);
-          console.log(`[EmbyWS] Applied in-memory UserData updates for ${data.UserDataList.length} item(s)`);
+          wsDebugLog(`[EmbyWS] Applied in-memory UserData updates for ${data.UserDataList.length} item(s)`);
         } else if (serverId) {
           queryClient.invalidateQueries({ queryKey: embyKeys.server(serverId) });
         } else {
@@ -420,7 +428,7 @@ class EmbyWebSocketManager {
             if (entry.ItemId) {
               const listeners = this.itemListeners.get(entry.ItemId);
               if (listeners) {
-                console.log(`[EmbyWS] Notifying ${listeners.size} listener(s) for user data item ${entry.ItemId}`);
+                wsDebugLog(`[EmbyWS] Notifying ${listeners.size} listener(s) for user data item ${entry.ItemId}`);
                 for (const cb of listeners) {
                   try {
                     cb();

@@ -120,4 +120,23 @@ describe("createSafeHttp", () => {
     expect(mockDownload).toHaveBeenCalledWith("https://emby.example.com/sub.srt", "/resolved/@tmp/sub.srt");
     expect(mockExec).not.toHaveBeenCalled();
   });
+
+  it("does not duplicate query params in native iina.http request options", async () => {
+    const mockGet = vi.fn().mockResolvedValue({
+      status: 200,
+      data: { ok: true },
+    });
+    const mockHttp = { get: mockGet } as unknown as typeof iina.http;
+    const mockUtils = { exec: vi.fn() } as unknown as typeof iina.utils;
+
+    const safeHttp = createSafeHttp(mockUtils, undefined, mockHttp);
+    await safeHttp.get("https://emby.example.com/Items", {
+      params: { api_key: "token123", Limit: "10" },
+      headers: { Accept: "application/json" },
+    });
+
+    expect(mockGet).toHaveBeenCalledWith("https://emby.example.com/Items?api_key=token123&Limit=10", {
+      headers: { Accept: "application/json" },
+    });
+  });
 });
