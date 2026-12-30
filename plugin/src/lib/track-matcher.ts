@@ -236,6 +236,11 @@ export function findMatchingSubtitleTrack(
       }
     }
 
+    const trackIsForced = track.forced === true || /\bforced\b/i.test(track.title || "");
+    if (trackIsForced && !/\bforced\b/i.test(title || "")) {
+      score -= 30;
+    }
+
     // 5. Codec match
     if (codec && track.codec) {
       const cleanTargetCodec = codec.trim().toLowerCase();
