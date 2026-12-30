@@ -1,10 +1,10 @@
 {
   "name": "Emby Browser",
   "identifier": "com.ghotriw.iina-emby",
-  "version": "0.8.12",
+  "version": "0.8.13",
   "description": "Emby plugin for IINA.",
   "ghRepo": "fjkfwz/iina-emby",
-  "ghVersion": 31,
+  "ghVersion": 32,
   "author": {
     "name": "Andrii Honcharov"
   },

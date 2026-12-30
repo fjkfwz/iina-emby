@@ -3,7 +3,7 @@
 // shared/constants.ts
 var CLIENT_NAME = "IINA Emby Plugin";
 var DEVICE_NAME = "IINA";
-var CLIENT_VERSION = true ? "0.8.12" : "0.1.0";
+var CLIENT_VERSION = true ? "0.8.13" : "0.1.0";
 
 // shared/utils/auth.ts
 function buildAuthorizationHeader(identity, token) {
@@ -760,9 +760,14 @@ function formatMessage(prefix, parts) {
   return `[iina-emby] ${prefix}: ${text}`;
 }
 var LOG_FILE_PATH = "/tmp/iina-emby.log";
+var logFileDisabled = false;
 function appendToFile(fileApi, text) {
-  if (!fileApi) return;
+  if (!fileApi || logFileDisabled) return;
   try {
+    if (typeof fileApi.exists === "function" && !fileApi.exists(LOG_FILE_PATH)) {
+      logFileDisabled = true;
+      return;
+    }
     const timestamp = (/* @__PURE__ */ new Date()).toISOString().split("T")[1].slice(0, 8);
     const line = `[${timestamp}] ${text}
 `;
@@ -777,6 +782,7 @@ function appendToFile(fileApi, text) {
       }
     }
   } catch {
+    logFileDisabled = true;
   }
 }
 function createDebugLogger(preferences2, loggerConsole, fileApi) {
@@ -3592,7 +3598,20 @@ function getSavedTrackSelection(preferences2, itemId, seriesId) {
 }
 
 // plugin/src/index.ts
-var { core, console: iinaConsole, menu, event, http, utils, preferences, mpv, global: iinaGlobal, file } = iina;
+var { core, console: iinaConsole, menu, event, http, utils, preferences, mpv, global: rawIinaGlobal, file } = iina;
+var iinaGlobal = rawIinaGlobal && typeof rawIinaGlobal.postMessage === "function" ? {
+  createPlayerInstance: (options) => rawIinaGlobal.createPlayerInstance(options),
+  getLabel: () => rawIinaGlobal.getLabel(),
+  onMessage: (name, callback) => rawIinaGlobal.onMessage(name, callback),
+  postMessage: ((...args) => {
+    setTimeout(() => {
+      try {
+        rawIinaGlobal.postMessage(...args);
+      } catch {
+      }
+    }, 0);
+  })
+} : rawIinaGlobal;
 var debugLog = createDebugLogger(preferences, iinaConsole, file);
 var safeHttp = createSafeHttp(utils, debugLog, http);
 var { buildEmbyHeaders: buildEmbyHeaders2, parseEmbyUrl, isEmbyUrl, fetchPlaybackInfo, fetchItemMetadata, secondsToTicks: secondsToTicks2, ticksToSeconds: ticksToSeconds2 } = createEmbyApi({

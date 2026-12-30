@@ -15,7 +15,31 @@ import { createSafeHttp } from "./lib/safe-http";
 import { createServerSessionStore } from "./lib/server-session-store";
 import type { PlayMediaListMessage, PlayMediaMessage } from "./lib/webview-bridge";
 
-const { core, console: iinaConsole, menu, event, http, utils, preferences, mpv, global: iinaGlobal, file } = iina;
+const { core, console: iinaConsole, menu, event, http, utils, preferences, mpv, global: rawIinaGlobal, file } = iina;
+
+// Defer cross-JSContext messages to the next runloop turn.
+// Calling iina.global.postMessage synchronously during script initialization
+// (while global.js is still inside createPlayerInstance) or inside another
+// cross-VM message handler re-enters the other JSContext synchronously and
+// crashes JavaScriptCore on macOS 27.2.1 (WTF::StringImpl::~StringImpl in
+// JSC::SymbolTable::destroy).
+const iinaGlobal: typeof rawIinaGlobal =
+  rawIinaGlobal && typeof rawIinaGlobal.postMessage === "function"
+    ? {
+        createPlayerInstance: (options) => rawIinaGlobal.createPlayerInstance(options),
+        getLabel: () => rawIinaGlobal.getLabel(),
+        onMessage: (name, callback) => rawIinaGlobal.onMessage(name, callback),
+        postMessage: ((...args: unknown[]) => {
+          setTimeout(() => {
+            try {
+              (rawIinaGlobal.postMessage as (...a: unknown[]) => void)(...args);
+            } catch {
+              // Ignore if global context is tearing down
+            }
+          }, 0);
+        }) as typeof rawIinaGlobal.postMessage,
+      }
+    : rawIinaGlobal;
 
 const debugLog = createDebugLogger(preferences, iinaConsole, file);
 

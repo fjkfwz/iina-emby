@@ -3,7 +3,7 @@
 // shared/constants.ts
 var CLIENT_NAME = "IINA Emby Plugin";
 var DEVICE_NAME = "IINA";
-var CLIENT_VERSION = true ? "0.8.12" : "0.1.0";
+var CLIENT_VERSION = true ? "0.8.13" : "0.1.0";
 var WINDOW_DIMENSIONS = {
   DEFAULT_WIDTH: 960,
   DEFAULT_HEIGHT: 680,
@@ -440,9 +440,14 @@ function formatMessage(prefix, parts) {
   return `[iina-emby] ${prefix}: ${text}`;
 }
 var LOG_FILE_PATH = "/tmp/iina-emby.log";
+var logFileDisabled = false;
 function appendToFile(fileApi, text) {
-  if (!fileApi) return;
+  if (!fileApi || logFileDisabled) return;
   try {
+    if (typeof fileApi.exists === "function" && !fileApi.exists(LOG_FILE_PATH)) {
+      logFileDisabled = true;
+      return;
+    }
     const timestamp = (/* @__PURE__ */ new Date()).toISOString().split("T")[1].slice(0, 8);
     const line = `[${timestamp}] ${text}
 `;
@@ -457,6 +462,7 @@ function appendToFile(fileApi, text) {
       }
     }
   } catch {
+    logFileDisabled = true;
   }
 }
 function createDebugLogger(preferences2, loggerConsole, fileApi) {
@@ -1056,15 +1062,20 @@ function extractPlayerTarget(candidate, label) {
 }
 function postToPlayer(target, name, data) {
   const norm = extractPlayerTarget(target);
-  if (typeof norm === "number") {
-    global.postMessage(norm, name, data);
-    return;
-  }
-  if (typeof norm === "string") {
-    global.postMessage(norm, name, data);
-    return;
-  }
-  global.postMessage(null, name, data);
+  setTimeout(() => {
+    try {
+      if (typeof norm === "number") {
+        global.postMessage(norm, name, data);
+        return;
+      }
+      if (typeof norm === "string") {
+        global.postMessage(norm, name, data);
+        return;
+      }
+      global.postMessage(null, name, data);
+    } catch {
+    }
+  }, 0);
 }
 function isMatchingPlayer(target, candidate) {
   if (target === null || target === void 0) return false;
@@ -1203,11 +1214,6 @@ function spawnNewPlayerInstance(playData) {
     activePlayerLabel = label;
     if (playerId !== void 0 && playerId !== null) {
       activePlayerTarget = typeof playerId === "number" ? playerId : Number.parseInt(String(playerId), 10) || label;
-      postToPlayer(activePlayerTarget, "play-media-command", playData);
-      postToPlayer(activePlayerTarget, "apply-pending-media", playData);
-      if (latestPendingPlayListData) {
-        postToPlayer(activePlayerTarget, "queue-pending-playlist", latestPendingPlayListData);
-      }
     } else {
       activePlayerTarget = label;
     }
@@ -1312,13 +1318,11 @@ global.onMessage("create-player", (data, player) => {
     activePlayerLabel = label;
     if (playerId !== void 0 && playerId !== null) {
       activePlayerTarget = typeof playerId === "number" ? playerId : Number.parseInt(String(playerId), 10) || label;
-      postToPlayer(activePlayerTarget, "play-media-command", playData);
-      postToPlayer(activePlayerTarget, "apply-pending-media", playData);
     } else {
       activePlayerTarget = label;
     }
     if (player !== void 0 && player !== null) {
-      global.postMessage(player, "player-created", {
+      postToPlayer(player, "player-created", {
         playerId,
         title,
         url: streamUrl
@@ -1328,7 +1332,7 @@ global.onMessage("create-player", (data, player) => {
     const errorMsg = error instanceof Error ? error.message : String(error);
     debugLog.error(`Error creating player instance: ${errorMsg}`);
     if (player !== void 0 && player !== null) {
-      global.postMessage(player, "player-creation-failed", {
+      postToPlayer(player, "player-creation-failed", {
         error: errorMsg,
         url: streamUrl,
         title

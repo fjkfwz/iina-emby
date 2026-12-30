@@ -84,6 +84,7 @@ export interface LoggerConsole {
 }
 
 export interface LoggerFileApi {
+  exists?: (path: string) => boolean;
   handle?: (
     path: string,
     mode: string,
@@ -102,10 +103,15 @@ export interface DebugLogger {
 }
 
 const LOG_FILE_PATH = "/tmp/iina-emby.log";
+let logFileDisabled = false;
 
 function appendToFile(fileApi: LoggerFileApi | undefined, text: string) {
-  if (!fileApi) return;
+  if (!fileApi || logFileDisabled) return;
   try {
+    if (typeof fileApi.exists === "function" && !fileApi.exists(LOG_FILE_PATH)) {
+      logFileDisabled = true;
+      return;
+    }
     const timestamp = new Date().toISOString().split("T")[1].slice(0, 8);
     const line = `[${timestamp}] ${text}\n`;
     if (typeof fileApi.handle === "function") {
@@ -119,7 +125,8 @@ function appendToFile(fileApi: LoggerFileApi | undefined, text: string) {
       }
     }
   } catch {
-    // Ignore file write errors
+    // Disable further attempts so we don't repeatedly raise context.exception in JavaScriptCore
+    logFileDisabled = true;
   }
 }
 

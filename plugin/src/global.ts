@@ -77,15 +77,23 @@ function extractPlayerTarget(candidate?: string | number | null, label?: string)
 
 function postToPlayer(target: number | string | null, name: string, data?: unknown): void {
   const norm = extractPlayerTarget(target);
-  if (typeof norm === "number") {
-    global.postMessage(norm, name, data);
-    return;
-  }
-  if (typeof norm === "string") {
-    global.postMessage(norm, name, data);
-    return;
-  }
-  global.postMessage(null, name, data);
+  // Defer cross-JSContext messages to the next runloop turn to avoid
+  // synchronous VM re-entrancy crashes in JavaScriptCore on macOS 27.2.1.
+  setTimeout(() => {
+    try {
+      if (typeof norm === "number") {
+        global.postMessage(norm, name, data);
+        return;
+      }
+      if (typeof norm === "string") {
+        global.postMessage(norm, name, data);
+        return;
+      }
+      global.postMessage(null, name, data);
+    } catch {
+      // Ignore if target context is tearing down
+    }
+  }, 0);
 }
 
 function isMatchingPlayer(target: number | string | null, candidate?: string | number): boolean {
@@ -241,11 +249,8 @@ function spawnNewPlayerInstance(playData: PlayMediaMessage): void {
     activePlayerLabel = label;
     if (playerId !== undefined && playerId !== null) {
       activePlayerTarget = typeof playerId === "number" ? playerId : Number.parseInt(String(playerId), 10) || label;
-      postToPlayer(activePlayerTarget, "play-media-command", playData);
-      postToPlayer(activePlayerTarget, "apply-pending-media", playData);
-      if (latestPendingPlayListData) {
-        postToPlayer(activePlayerTarget, "queue-pending-playlist", latestPendingPlayListData);
-      }
+      // createPlayerInstance already opens playData.streamUrl; apply-pending-media and
+      // queue-pending-playlist are delivered when the new player emits player-file-loaded.
     } else {
       activePlayerTarget = label;
     }
@@ -371,14 +376,12 @@ global.onMessage("create-player", (data: PlayMediaMessage, player?: string | num
     activePlayerLabel = label;
     if (playerId !== undefined && playerId !== null) {
       activePlayerTarget = typeof playerId === "number" ? playerId : Number.parseInt(String(playerId), 10) || label;
-      postToPlayer(activePlayerTarget, "play-media-command", playData);
-      postToPlayer(activePlayerTarget, "apply-pending-media", playData);
     } else {
       activePlayerTarget = label;
     }
 
     if (player !== undefined && player !== null) {
-      global.postMessage(player, "player-created", {
+      postToPlayer(player, "player-created", {
         playerId,
         title,
         url: streamUrl,
@@ -389,7 +392,7 @@ global.onMessage("create-player", (data: PlayMediaMessage, player?: string | num
     debugLog.error(`Error creating player instance: ${errorMsg}`);
 
     if (player !== undefined && player !== null) {
-      global.postMessage(player, "player-creation-failed", {
+      postToPlayer(player, "player-creation-failed", {
         error: errorMsg,
         url: streamUrl,
         title,
