@@ -3253,6 +3253,10 @@ function findMatchingSubtitleTrack(subTracks, criteria) {
         }
       }
     }
+    const trackIsForced = track.forced === true || /\bforced\b/i.test(track.title || "");
+    if (trackIsForced && !/\bforced\b/i.test(title || "")) {
+      score -= 30;
+    }
     if (codec && track.codec) {
       const cleanTargetCodec = codec.trim().toLowerCase();
       const cleanTrackCodec = track.codec.trim().toLowerCase();
@@ -3943,6 +3947,14 @@ function stopEnforcingTracks() {
 function snapshotCurrentTracksAndSave(source) {
   if (isWindowClosing || !currentActiveItemId) return;
   if (preferences.get("remember_track_selections") === false) return;
+  const isUserAction = source.startsWith("user-") || source === "sub-visibility-changed" && targetSidToEnforce === null;
+  if (!isUserAction) return;
+  try {
+    const loadedPath = mpv.getString("path") || "";
+    if (loadedPath.includes("/Videos/") && !loadedPath.includes(`/Videos/${currentActiveItemId}/`)) return;
+  } catch {
+    return;
+  }
   try {
     const trackList = mpv.getNative("track-list");
     if (!Array.isArray(trackList) || trackList.length === 0) return;
